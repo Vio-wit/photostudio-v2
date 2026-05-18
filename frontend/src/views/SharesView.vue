@@ -15,33 +15,176 @@
       </button>
     </div>
 
+    <div v-if="activeTab === 'received'" class="key-access-section">
+      <div class="key-input-container">
+        <input 
+          v-model="accessKey" 
+          type="text" 
+          placeholder="输入密钥访问相册" 
+          class="key-input"
+          maxlength="10"
+        />
+        <button class="btn-primary key-submit-btn" @click="accessAlbumByKey">访问相册</button>
+      </div>
+    </div>
+
+    <div v-if="activeTab === 'mine'" class="stats-panel">
+      <div class="stat-card">
+        <span class="stat-value">{{ stats.keyShares }}</span>
+        <span class="stat-label">密钥分享</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-value">{{ stats.totalPhotos }}</span>
+        <span class="stat-label">总照片</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-value">{{ stats.operatedPhotos }}</span>
+        <span class="stat-label">已操作</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-value">{{ stats.favoritePhotos }}</span>
+        <span class="stat-label">收藏</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-value">{{ stats.retouchPhotos }}</span>
+        <span class="stat-label">精修</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-value">{{ stats.rejectedPhotos }}</span>
+        <span class="stat-label">拒绝</span>
+      </div>
+    </div>
+
     <div v-if="loading" class="loading">加载中...</div>
     <div v-else-if="currentShares.length === 0" class="empty">
       <p>{{ activeTab === 'mine' ? '暂无分享记录' : '暂无收到的分享' }}</p>
     </div>
 
     <div v-else class="shares-list">
-      <div v-for="share in currentShares" :key="share.id" class="share-item">
+      <div v-for="share in currentShares" :key="share.id" :class="['share-item', { 'key-share': share.share_type === 'key' }]">
+        <div class="share-badge" v-if="share.share_type === 'key'">密钥分享</div>
+        <div class="share-badge user-share" v-else-if="share.share_type === 'user'">用户分享</div>
+        <div class="share-badge key-access" v-else-if="share.share_type === 'key_access'">密钥访问</div>
+        
         <div class="share-info">
           <div class="share-title">{{ share.resource_name }}</div>
           <div class="share-subtitle">
-            {{ formatResourceType(share.resource_type) }} · {{ share.permission }}
+            {{ formatResourceType(share.resource_type) }}
+            <span v-if="share.share_type === 'key'" class="key-permissions">
+              · {{ share.allow_download ? '下载' : '' }}
+              {{ share.allow_selection ? '选片' : '' }}
+              {{ share.allow_comment ? '评论' : '' }}
+            </span>
+            <span v-else>· {{ share.permission }}</span>
           </div>
         </div>
-        <div class="share-user">
-          {{ activeTab === 'mine' ? `分享给: ${share.shared_with_name}` : `拥有者: ${share.owner_name}` }}
+
+        <div v-if="share.share_type === 'key'" class="share-key-info">
+          <div class="key-code">{{ share.key }}</div>
+          <div class="key-url">{{ share.access_url }}</div>
         </div>
+
+        <div class="share-meta">
+          <div v-if="share.share_type === 'user'" class="share-user">
+            {{ activeTab === 'mine' ? `分享给: ${share.shared_with_name}` : `拥有者: ${share.owner_name}` }}
+          </div>
+          <div v-if="share.share_type === 'key'" class="share-status">
+            <span :class="['status', share.is_active ? 'active' : 'inactive']">
+              {{ share.is_active ? '已启用' : '已停用' }}
+            </span>
+          </div>
+        </div>
+
+        <div v-if="share.feedback_stats" class="share-feedback">
+          <span class="feedback-count">反馈: {{ share.feedback_stats.operated || share.feedback_stats.selected_photos }}/{{ share.feedback_stats.total || share.feedback_stats.total_photos }}</span>
+          <span v-if="(share.feedback_stats.favorite || share.feedback_stats.favorite_photos) > 0" class="feedback-item">❤️ {{ share.feedback_stats.favorite || share.feedback_stats.favorite_photos }}</span>
+          <span v-if="(share.feedback_stats.retouch || share.feedback_stats.retouch_candidate_photos) > 0" class="feedback-item">✨ {{ share.feedback_stats.retouch || share.feedback_stats.retouch_candidate_photos }}</span>
+          <span v-if="(share.feedback_stats.rejected || share.feedback_stats.rejected_photos) > 0" class="feedback-item">❌ {{ share.feedback_stats.rejected || share.feedback_stats.rejected_photos }}</span>
+        </div>
+
+        <div v-if="share.share_type === 'key'" class="share-photos">
+          <button 
+            class="toggle-photos-btn" 
+            @click="togglePhotos(share.id)"
+          >
+            {{ expandedShares.includes(share.id) ? '收起图片' : `查看图片 (${share.photos?.length || 0})` }}
+          </button>
+          <div v-if="expandedShares.includes(share.id)" class="photos-grid">
+            <div v-for="photo in share.photos" :key="photo.id" class="photo-item">
+              <img :src="photo.thumbnail_url || photo.url" :alt="photo.filename" />
+              <div class="photo-feedback-count">{{ photo.feedback_count || 0 }}</div>
+            </div>
+          </div>
+        </div>
+
         <div class="share-actions">
           <button
-            v-if="activeTab === 'mine'"
+            v-if="activeTab === 'mine' && share.share_type === 'user'"
             class="btn-danger"
             @click="deleteShare(share.id)"
           >取消分享</button>
           <button
-            v-else
+            v-if="activeTab === 'mine' && share.share_type === 'key'"
+            class="btn-secondary"
+            @click="toggleKeyStatus(share)"
+          >{{ share.is_active ? '停用' : '启用' }}</button>
+          <button
+            v-if="activeTab === 'mine' && share.share_type === 'key'"
+            class="btn-secondary"
+            @click="copyKeyUrl(share.access_url)"
+          >复制链接</button>
+          <button
+            v-if="activeTab === 'received'"
             class="btn-secondary"
             @click="openSharedResource(share)"
           >打开</button>
+          <button
+            v-if="activeTab === 'received' && share.share_type === 'key_access'"
+            class="btn-danger"
+            @click="removeKeyAccess(share.share_id)"
+          >移除</button>
+          <button
+            v-if="share.share_type === 'key'"
+            class="btn-primary"
+            @click="viewFeedback(share)"
+          >查看反馈</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="showFeedbackModal" class="modal-overlay" @click="showFeedbackModal = false">
+      <div class="modal-content feedback-modal" @click.stop>
+        <div class="modal-header">
+          <h3>{{ currentFeedbackShare?.resource_name }} - 客户反馈详情</h3>
+          <button class="modal-close" @click="showFeedbackModal = false">×</button>
+        </div>
+        <div v-if="currentFeedbackShare?.feedback_stats" class="feedback-summary">
+          <div class="summary-grid">
+            <div class="summary-item">
+              <span class="summary-value">{{ currentFeedbackShare.feedback_stats.total_photos }}</span>
+              <span class="summary-label">总照片数</span>
+            </div>
+            <div class="summary-item">
+              <span class="summary-value">{{ currentFeedbackShare.feedback_stats.selected_photos }}</span>
+              <span class="summary-label">已操作</span>
+            </div>
+            <div class="summary-item">
+              <span class="summary-value">{{ currentFeedbackShare.feedback_stats.favorite_photos }}</span>
+              <span class="summary-label">收藏</span>
+            </div>
+            <div class="summary-item">
+              <span class="summary-value">{{ currentFeedbackShare.feedback_stats.retouch_candidate_photos }}</span>
+              <span class="summary-label">精修候选</span>
+            </div>
+            <div class="summary-item">
+              <span class="summary-value">{{ currentFeedbackShare.feedback_stats.rejected_photos }}</span>
+              <span class="summary-label">拒绝</span>
+            </div>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-secondary" @click="showFeedbackModal = false">关闭</button>
+          <button class="btn-primary" @click="goToPhotoFeedback">查看照片反馈</button>
         </div>
       </div>
     </div>
@@ -101,6 +244,7 @@ import { sharesApi } from "../api/shares";
 import { projectsApi } from "../api/projects";
 import { albumsApi } from "../api/albums";
 import { usersApi } from "../api/users";
+import { photosApi } from "../api/photos";
 
 const router = useRouter();
 
@@ -111,6 +255,10 @@ const users = ref([]);
 const resources = ref([]);
 const loading = ref(false);
 const showShareModal = ref(false);
+const showFeedbackModal = ref(false);
+const currentFeedbackShare = ref(null);
+const expandedShares = ref([]);
+const accessKey = ref('');
 
 const form = ref({
   resource_type: "project",
@@ -125,6 +273,40 @@ const currentShares = computed(() => {
 
 const availableResources = computed(() => {
   return resources.value.filter((r) => r.type === form.value.resource_type);
+});
+
+const stats = computed(() => {
+  const keyShares = myShares.value.filter(s => s.share_type === 'key');
+  
+  let totalPhotos = 0;
+  let operatedPhotos = 0;
+  let favoritePhotos = 0;
+  let retouchPhotos = 0;
+  let rejectedPhotos = 0;
+  
+  keyShares.forEach(share => {
+    if (share.feedback_stats) {
+      totalPhotos += share.feedback_stats.total || share.feedback_stats.total_photos || 0;
+      operatedPhotos += share.feedback_stats.operated || share.feedback_stats.selected_photos || 0;
+      favoritePhotos += share.feedback_stats.favorite || share.feedback_stats.favorite_photos || 0;
+      retouchPhotos += share.feedback_stats.retouch || share.feedback_stats.retouch_candidate_photos || 0;
+      rejectedPhotos += share.feedback_stats.rejected || share.feedback_stats.rejected_photos || 0;
+    }
+  });
+  
+  return {
+    keyShares: keyShares.length,
+    totalPhotos,
+    operatedPhotos,
+    favoritePhotos,
+    retouchPhotos,
+    rejectedPhotos
+  };
+});
+
+const feedbackProgress = computed(() => {
+  if (stats.value.totalPhotos === 0) return 0;
+  return Math.round((stats.value.feedbacks / stats.value.totalPhotos) * 100);
 });
 
 function formatResourceType(type) {
@@ -145,20 +327,133 @@ async function loadShares() {
   loading.value = true;
   try {
     if (activeTab.value === "mine") {
-      const result = await sharesApi.getMine();
-      if (result.success) {
-        myShares.value = result.data;
-      }
+      const [userSharesResult, keySharesResult] = await Promise.all([
+        sharesApi.getMine(),
+        loadKeyShares()
+      ]);
+      
+      const userShares = userSharesResult.success ? userSharesResult.data : [];
+      userShares.forEach(s => s.share_type = 'user');
+      
+      const keyShares = keySharesResult || [];
+      keyShares.forEach(s => s.share_type = 'key');
+      
+      myShares.value = [...keyShares, ...userShares];
     } else {
-      const result = await sharesApi.getReceived();
-      if (result.success) {
-        receivedShares.value = result.data;
-      }
+      const [receivedResult, accessibleResult] = await Promise.all([
+        sharesApi.getReceived(),
+        albumsApi.getAccessibleAlbums()
+      ]);
+      
+      const receivedShares = receivedResult.success ? receivedResult.data.map(s => ({ ...s, share_type: 'user' })) : [];
+      const accessibleAlbums = accessibleResult.success ? accessibleResult.data.map(s => ({ ...s, share_type: 'key_access' })) : [];
+      
+      receivedShares.value = [...receivedShares, ...accessibleAlbums];
     }
   } catch (err) {
     alert(err.response?.data?.detail || "加载分享失败");
   } finally {
     loading.value = false;
+  }
+}
+
+async function accessAlbumByKey() {
+  if (!accessKey.value.trim()) {
+    alert("请输入密钥");
+    return;
+  }
+  
+  try {
+    const result = await albumsApi.validateKey(accessKey.value.trim().toUpperCase());
+    if (result.success) {
+      alert(result.message);
+      accessKey.value = '';
+      loadShares();
+    } else {
+      alert(result.detail || "访问失败");
+    }
+  } catch (err) {
+    alert(err.response?.data?.detail || "密钥无效或已过期");
+  }
+}
+
+async function loadKeyShares() {
+  try {
+    const projectsResult = await projectsApi.getProjects();
+    if (!projectsResult.success) return [];
+    
+    const keyShares = [];
+    
+    for (const project of projectsResult.data) {
+      if (project.access_type !== 'owner') continue;
+      
+      const albumsResult = await albumsApi.getAlbums(project.id);
+      if (!albumsResult.success) continue;
+      
+      for (const album of albumsResult.data) {
+        const keysResult = await albumsApi.getKeys(album.id);
+        if (!keysResult.success) continue;
+        
+        for (const key of keysResult.data) {
+          const summaryResult = await albumsApi.getSelectionsSummary(album.id);
+          const feedback_stats = summaryResult.success ? summaryResult.data : null;
+          
+          const photosResult = await photosApi.getByProject(project.id, album.id);
+          const photos = photosResult.success ? photosResult.data.map(p => ({
+            id: p.id,
+            filename: p.filename,
+            url: p.url,
+            thumbnail_url: p.thumbnail_url,
+            feedback_count: p.selection_count || 0
+          })) : [];
+          
+          keyShares.push({
+            id: `key_${key.id}`,
+            resource_type: 'album',
+            resource_name: `${project.name} - ${album.name}`,
+            project_id: project.id,
+            album_id: album.id,
+            key: key.key,
+            access_url: key.access_url,
+            is_active: key.is_active,
+            allow_download: key.allow_download,
+            allow_selection: key.allow_selection,
+            allow_comment: key.allow_comment,
+            expires_at: key.expires_at,
+            feedback_stats,
+            photos
+          });
+        }
+      }
+    }
+    
+    return keyShares;
+  } catch (err) {
+    console.error("加载密钥分享失败:", err);
+    return [];
+  }
+}
+
+async function togglePhotos(shareId) {
+  const index = expandedShares.value.indexOf(shareId);
+  if (index > -1) {
+    expandedShares.value.splice(index, 1);
+  } else {
+    expandedShares.value.push(shareId);
+  }
+}
+
+async function removeKeyAccess(shareId) {
+  if (!confirm("确定要移除这个相册的访问权限吗？")) return;
+  try {
+    const result = await sharesApi.delete(shareId);
+    if (result.success) {
+      loadShares();
+    } else {
+      alert(result.detail || "移除失败");
+    }
+  } catch (err) {
+    alert(err.response?.data?.detail || "移除失败");
   }
 }
 
@@ -226,11 +521,56 @@ async function deleteShare(id) {
   }
 }
 
+async function toggleKeyStatus(share) {
+  try {
+    const keyId = share.id.replace('key_', '');
+    const result = share.is_active 
+      ? await albumsApi.disableKey(keyId)
+      : await albumsApi.enableKey(keyId);
+    
+    if (result.success) {
+      share.is_active = !share.is_active;
+    } else {
+      alert(result.detail || "操作失败");
+    }
+  } catch (err) {
+    alert(err.response?.data?.detail || "操作失败");
+  }
+}
+
+async function copyKeyUrl(url) {
+  try {
+    await navigator.clipboard.writeText(url);
+    alert("链接已复制");
+  } catch (err) {
+    alert("复制失败");
+  }
+}
+
+async function viewFeedback(share) {
+  currentFeedbackShare.value = share;
+  showFeedbackModal.value = true;
+}
+
 function openSharedResource(share) {
   if (share.resource_type === "project") {
     router.push(`/admin/photos?project=${share.resource_id}`);
   } else if (share.resource_type === "album") {
-    router.push(`/admin/photos?project=${share.project_id || 0}&album=${share.resource_id}`);
+    router.push(`/admin/photos?project=${share.project_id || 0}&album=${share.resource_id || share.album_id}`);
+  }
+}
+
+function goToPhotoFeedback() {
+  if (currentFeedbackShare.value) {
+    showFeedbackModal.value = false;
+    router.push({
+      path: '/admin/photos',
+      query: {
+        project: currentFeedbackShare.value.project_id,
+        album: currentFeedbackShare.value.album_id,
+        showFeedback: 'true'
+      }
+    });
   }
 }
 
@@ -261,6 +601,34 @@ onMounted(() => {
 .tab.active {
   background: #1f5f8b;
   color: #fff;
+}
+
+.key-access-section {
+  background: #fff;
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.key-input-container {
+  display: flex;
+  gap: 12px;
+}
+.key-input {
+  flex: 1;
+  padding: 10px 16px;
+  border: 2px solid #e5e7eb;
+  border-radius: 8px;
+  font-size: 14px;
+  font-family: monospace;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+.key-input:focus {
+  outline: none;
+  border-color: #1f5f8b;
+}
+.key-submit-btn {
+  padding: 10px 24px;
 }
 .btn-primary {
   background: #1f5f8b;
@@ -294,38 +662,193 @@ onMounted(() => {
   border-radius: 12px;
   color: #6b7280;
 }
-.shares-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.share-item {
-  display: flex;
-  align-items: center;
-  gap: 16px;
+
+.stats-panel {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px;
   padding: 16px;
   background: #fff;
   border-radius: 12px;
 }
+.stat-card {
+  text-align: center;
+  padding: 12px;
+  background: #f8fafc;
+  border-radius: 8px;
+}
+.stat-value {
+  display: block;
+  font-size: 24px;
+  font-weight: bold;
+  color: #1f5f8b;
+}
+.stat-label {
+  display: block;
+  font-size: 12px;
+  color: #6b7280;
+  margin-top: 4px;
+}
+
+.shares-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.share-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: #fff;
+  border-radius: 12px;
+  border: 1px solid #e5e7eb;
+}
+.share-item.key-share {
+  border-left: 4px solid #f59e0b;
+}
+.share-badge {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  padding: 3px 8px;
+  background: #f59e0b;
+  color: #fff;
+  font-size: 11px;
+  border-radius: 4px;
+}
+.share-badge.user-share {
+  background: #1f5f8b;
+}
+.share-badge.key-access {
+  background: #8b5cf6;
+}
 .share-info {
-  flex: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
 }
 .share-title {
-  font-weight: 500;
+  font-weight: 600;
   color: #1f2937;
+  font-size: 15px;
 }
 .share-subtitle {
   font-size: 13px;
   color: #6b7280;
   margin-top: 4px;
 }
-.share-user {
+.key-permissions {
+  margin-left: 8px;
+}
+.share-key-info {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  background: #f8fafc;
+  border-radius: 8px;
+}
+.key-code {
+  font-family: monospace;
+  font-weight: bold;
+  color: #dc2626;
   font-size: 14px;
+}
+.key-url {
+  font-size: 12px;
+  color: #6b7280;
+  word-break: break-all;
+  flex: 1;
+}
+.share-meta {
+  display: flex;
+  gap: 16px;
+}
+.share-user {
+  font-size: 13px;
   color: #4b5563;
 }
-.share-actions {
-  flex-shrink: 0;
+.share-status .status {
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 12px;
 }
+.status.active {
+  background: rgba(34, 197, 94, 0.1);
+  color: #22c55e;
+}
+.status.inactive {
+  background: rgba(156, 163, 175, 0.1);
+  color: #9ca3af;
+}
+.share-feedback {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 12px;
+  background: #f0fdf4;
+  border-radius: 8px;
+}
+.feedback-count {
+  font-size: 13px;
+  color: #16a34a;
+  font-weight: 500;
+}
+.feedback-item {
+  font-size: 13px;
+}
+
+.share-photos {
+  border-top: 1px solid #e5e7eb;
+  padding-top: 12px;
+}
+.toggle-photos-btn {
+  background: #f8fafc;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: #64748b;
+  cursor: pointer;
+  margin-bottom: 12px;
+}
+.toggle-photos-btn:hover {
+  background: #f1f5f9;
+}
+.photos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 8px;
+}
+.photo-item {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f8fafc;
+}
+.photo-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.photo-feedback-count {
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.share-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
 .modal-overlay {
   position: fixed;
   top: 0;
@@ -336,12 +859,35 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
+  z-index: 1000;
 }
 .modal-content {
   background: #fff;
   border-radius: 12px;
   padding: 24px;
   width: 400px;
+}
+.modal-content.feedback-modal {
+  width: 500px;
+}
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+.modal-header h3 {
+  margin: 0;
+}
+.modal-close {
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 50%;
+  background: #f3f4f6;
+  color: #6b7280;
+  font-size: 18px;
+  cursor: pointer;
 }
 .modal-content h3 {
   margin: 0 0 16px;
@@ -362,5 +908,32 @@ onMounted(() => {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 16px;
+}
+
+.feedback-summary {
+  margin-bottom: 16px;
+}
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+}
+.summary-item {
+  text-align: center;
+  padding: 12px;
+  background: #f8fafc;
+  border-radius: 8px;
+}
+.summary-value {
+  display: block;
+  font-size: 20px;
+  font-weight: bold;
+  color: #1f5f8b;
+}
+.summary-label {
+  display: block;
+  font-size: 11px;
+  color: #6b7280;
+  margin-top: 4px;
 }
 </style>

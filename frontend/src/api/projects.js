@@ -1,6 +1,11 @@
 import apiClient from "./axios";
 
 export const projectsApi = {
+  async getStats() {
+    const response = await apiClient.get("/api/projects/stats");
+    return response.data;
+  },
+
   async getProjects() {
     const response = await apiClient.get("/api/projects");
     return response.data;

@@ -109,6 +109,7 @@ const router = useRouter();
 const projects = ref([]);
 const albums = ref([]);
 const selectedProject = ref("");
+const selectedAlbum = ref("");
 const showCreateModal = ref(false);
 const editingAlbum = ref(null);
 const showKeyModal = ref(false);
@@ -141,10 +142,16 @@ const syncProjectQuery = () => {
 
 const applyRouteSelection = () => {
   const projectId = route.query.project ? String(route.query.project) : "";
+  const albumId = route.query.album ? String(route.query.album) : "";
+
   if (projectId) {
     selectedProject.value = projectId;
   } else if (!selectedProject.value && projects.value.length > 0) {
     selectedProject.value = String(projects.value[0].id);
+  }
+
+  if (albumId) {
+    selectedAlbum.value = albumId;
   }
 };
 
@@ -171,10 +178,26 @@ const loadAlbums = async () => {
     const response = await albumsApi.getByProject(selectedProject.value);
     if (response.success) {
       albums.value = response.data;
+
+      if (!selectedAlbum.value && albums.value.length > 0) {
+        selectedAlbum.value = String(albums.value[0].id);
+        syncAlbumQuery();
+      }
     }
   } catch (error) {
     console.error("Failed to load albums:", error);
   }
+};
+
+const syncAlbumQuery = () => {
+  const query = {};
+  if (selectedProject.value) {
+    query.project = selectedProject.value;
+  }
+  if (selectedAlbum.value) {
+    query.album = selectedAlbum.value;
+  }
+  router.replace({ query });
 };
 
 const openCreateModal = () => {
@@ -235,12 +258,18 @@ const deleteAlbum = async (id) => {
 };
 
 const viewPhotos = (album) => {
+  const query = {
+    project: selectedProject.value,
+    album: String(album.id),
+  };
+
+  if (route.query.showFeedback === "true" || Number(album.key_count || 0) > 0) {
+    query.showFeedback = "true";
+  }
+
   router.push({
     path: "/admin/photos",
-    query: {
-      project: selectedProject.value,
-      album: String(album.id),
-    },
+    query,
   });
 };
 

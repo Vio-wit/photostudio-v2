@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.models import Album, Photo, Project, Share, User
+from app.models import Album, Booking, Photo, Project, Share, User
 from app.schemas import ProjectCreate, ProjectRead, ProjectUpdate
 from app.services import get_current_user, get_db
 
@@ -66,6 +66,49 @@ def list_projects(
         "success": True,
         "data": result,
         "message": "Projects fetched successfully",
+    }
+
+
+@router.get("/stats")
+def get_project_stats(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    own_project_ids = [p.id for p in db.query(Project).filter(Project.owner_id == current_user.id).all()]
+    
+    shared_projects_query = db.query(Share).filter(
+        Share.resource_type == "project",
+        Share.shared_with_user_id == current_user.id,
+    ).all()
+    shared_project_ids = [s.resource_id for s in shared_projects_query]
+    
+    all_project_ids = own_project_ids + shared_project_ids
+
+    photo_count = db.query(Photo).filter(
+        Photo.project_id.in_(all_project_ids),
+        Photo.is_deleted == False,
+    ).count()
+
+    album_count = db.query(Album).filter(
+        Album.project_id.in_(all_project_ids),
+    ).count()
+
+    booking_count = db.query(Booking).filter(
+        Booking.customer_id == current_user.id,
+        Booking.status == "pending",
+    ).count()
+
+    project_count = len(all_project_ids)
+
+    return {
+        "success": True,
+        "data": {
+            "projects": project_count,
+            "photos": photo_count,
+            "albums": album_count,
+            "bookings": booking_count,
+        },
+        "message": "Stats fetched successfully",
     }
 
 

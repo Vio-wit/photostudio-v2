@@ -70,11 +70,17 @@ const formatDate = (dateString) => {
 
 const loadStats = async () => {
   try {
-    const response = await projectsApi.getAll();
-    if (response.success) {
-      const projects = response.data;
-      stats.value.projects = projects.length;
-      recentProjects.value = projects.slice(0, 5);
+    const [statsResponse, projectsResponse] = await Promise.all([
+      projectsApi.getStats(),
+      projectsApi.getAll(),
+    ]);
+
+    if (statsResponse.success) {
+      stats.value = statsResponse.data;
+    }
+
+    if (projectsResponse.success) {
+      recentProjects.value = projectsResponse.data.slice(0, 5);
     }
   } catch (error) {
     console.error("Failed to load stats:", error);

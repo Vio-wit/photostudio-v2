@@ -1,11 +1,36 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.models import Booking, User
+from app.models import Booking, Package, User
 from app.schemas import BookingCreate, BookingUpdate, BookingRead
 from app.services import get_current_user, get_db
 
 router = APIRouter(tags=["bookings"])
+
+
+def enrich_booking_data(booking: Booking, db: Session) -> dict:
+    data = BookingRead.model_validate(booking).model_dump()
+
+    if booking.customer_name:
+        data["customer_name"] = booking.customer_name
+    elif booking.customer_id:
+        customer = db.query(User).filter(User.id == booking.customer_id).first()
+        if customer:
+            data["customer_name"] = customer.username
+
+    if booking.photographer_name:
+        data["photographer_name"] = booking.photographer_name
+    elif booking.photographer_id:
+        photographer = db.query(User).filter(User.id == booking.photographer_id).first()
+        if photographer:
+            data["photographer_name"] = photographer.username
+
+    if booking.package_id:
+        package = db.query(Package).filter(Package.id == booking.package_id).first()
+        if package:
+            data["package_name"] = package.name
+
+    return data
 
 
 def get_booking_or_404(booking_id: int, current_user: User, db: Session) -> Booking:
@@ -13,33 +38,39 @@ def get_booking_or_404(booking_id: int, current_user: User, db: Session) -> Book
     if not booking:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
     
-    # 只有客户、摄影师或管理员可以访问
-    if (
-        booking.customer_id != current_user.id
-        and booking.photographer_id != current_user.id
-        and current_user.role != "admin"
-    ):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+    # 管理员和拥有者可以访问所有预约
+    if current_user.role in ["admin", "owner"]:
+        return booking
     
-    return booking
+    # 摄影师可以访问分配给自己的预约
+    if booking.photographer_id == current_user.id:
+        return booking
+    
+    # 客户可以访问自己创建的预约（通过客户ID或客户名称匹配）
+    if booking.customer_id == current_user.id:
+        return booking
+    
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
 
 
 @router.get("/api/bookings", response_model=dict)
 def list_bookings(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if current_user.role == "admin":
+    if current_user.role in ["admin", "owner"]:
         bookings = db.query(Booking).all()
-    elif current_user.role in ["owner", "photographer"]:
-        # 作为摄影师或拥有者，可以看到分配给自己的和自己创建的
+    elif current_user.role == "photographer":
         bookings = db.query(Booking).filter(
             (Booking.customer_id == current_user.id) | (Booking.photographer_id == current_user.id)
         ).all()
     else:
-        # 普通客户只能看到自己的预约
         bookings = db.query(Booking).filter(Booking.customer_id == current_user.id).all()
+    
+    result = []
+    for bk in bookings:
+        result.append(enrich_booking_data(bk, db))
     
     return {
         "success": True,
-        "data": [BookingRead.model_validate(bk).model_dump() for bk in bookings],
+        "data": result,
         "message": "Bookings fetched successfully"
     }
 
@@ -47,9 +78,14 @@ def list_bookings(current_user: User = Depends(get_current_user), db: Session = 
 @router.get("/api/bookings/my", response_model=dict)
 def list_my_bookings(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     bookings = db.query(Booking).filter(Booking.customer_id == current_user.id).all()
+    
+    result = []
+    for bk in bookings:
+        result.append(enrich_booking_data(bk, db))
+    
     return {
         "success": True,
-        "data": [BookingRead.model_validate(bk).model_dump() for bk in bookings],
+        "data": result,
         "message": "My bookings fetched successfully"
     }
 
@@ -57,19 +93,34 @@ def list_my_bookings(current_user: User = Depends(get_current_user), db: Session
 @router.get("/api/bookings/{booking_id}", response_model=dict)
 def get_booking(booking_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     booking = get_booking_or_404(booking_id, current_user, db)
+    data = enrich_booking_data(booking, db)
+
     return {
         "success": True,
-        "data": BookingRead.model_validate(booking).model_dump(),
+        "data": data,
         "message": "Booking fetched successfully"
     }
 
 
 @router.post("/api/bookings", response_model=dict)
 def create_booking(payload: BookingCreate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    customer_id = current_user.id
+    
+    if payload.customer_name and current_user.role in ["admin", "owner"]:
+        customer_id = None
+    
+    photographer_id = payload.photographer_id
+    photographer_name = payload.photographer_name
+    
+    if photographer_id == 'custom':
+        photographer_id = None
+    
     booking = Booking(
-        customer_id=current_user.id,
+        customer_id=customer_id,
+        customer_name=payload.customer_name,
         package_id=payload.package_id,
-        photographer_id=payload.photographer_id,
+        photographer_id=photographer_id,
+        photographer_name=photographer_name,
         booking_time=payload.booking_time,
         duration=payload.duration,
         status="pending",

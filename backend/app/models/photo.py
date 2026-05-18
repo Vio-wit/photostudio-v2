@@ -25,6 +25,10 @@ class Photo(Base):
     is_blurry: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     brightness_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     brightness_level: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    has_face: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    face_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    content_category: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    content_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     analysis_status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

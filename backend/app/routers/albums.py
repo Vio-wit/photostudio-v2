@@ -298,6 +298,33 @@ def reset_album_key(
     }
 
 
+@router.post("/api/album-keys/{key_id}/enable", response_model=dict)
+def enable_album_key(
+    key_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """启用相册密钥"""
+    album_key = db.query(AlbumKey).filter(AlbumKey.id == key_id).first()
+    if not album_key:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Album key not found")
+    album, share = get_album_or_404(album_key.album_id, current_user, db)
+    if album.owner_id != current_user.id:
+        if not share or share.permission not in ["manage"]:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You don't have permission to manage keys")
+
+    album_key.is_active = True
+    db.commit()
+    db.refresh(album_key)
+    key_data = AlbumKeyRead.model_validate(album_key).model_dump()
+    key_data["access_url"] = f"{FRONTEND_BASE_URL}/customer/gallery/{album_key.key}"
+    return {
+        "success": True,
+        "data": key_data,
+        "message": "Album key enabled successfully",
+    }
+
+
 # 选片记录相关路由
 @router.get("/api/albums/{album_id}/selections", response_model=dict)
 def get_album_selections(
@@ -377,4 +404,92 @@ def get_album_selections_summary(
             "total_selections": len(selections),
         },
         "message": "Selections summary fetched successfully",
+    }
+
+
+@router.post("/api/album-keys/validate", response_model=dict)
+def validate_album_key(
+    key: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """验证相册密钥并保存到用户的访问记录"""
+    album_key = db.query(AlbumKey).filter(AlbumKey.key == key, AlbumKey.is_active == True).first()
+    
+    if not album_key:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="无效的密钥或密钥已过期")
+    
+    album = db.query(Album).filter(Album.id == album_key.album_id).first()
+    if not album:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="相册不存在")
+    
+    project = db.query(Project).filter(Project.id == album.project_id).first()
+    if not project:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="项目不存在")
+    
+    existing_share = db.query(Share).filter(
+        Share.resource_type == "album",
+        Share.resource_id == album.id,
+        Share.shared_with_user_id == current_user.id,
+    ).first()
+    
+    if not existing_share:
+        share = Share(
+            resource_type="album",
+            resource_id=album.id,
+            owner_id=project.owner_id,
+            shared_with_user_id=current_user.id,
+            permission="view"
+        )
+        db.add(share)
+        db.commit()
+        db.refresh(share)
+    
+    return {
+        "success": True,
+        "data": {
+            "key": key,
+            "album_id": album.id,
+            "album_name": album.name,
+            "project_id": project.id,
+            "project_name": project.name,
+            "resource_name": f"{project.name} - {album.name}",
+        },
+        "message": "密钥验证成功，相册已添加到'别人分享给我的'"
+    }
+
+
+@router.get("/api/album-keys/accessible-albums", response_model=dict)
+def get_accessible_albums(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """获取用户通过密钥访问过的相册列表"""
+    accessible_albums = []
+    
+    shares = db.query(Share).filter(
+        Share.resource_type == "album",
+        Share.shared_with_user_id == current_user.id,
+    ).all()
+    
+    for share in shares:
+        album = db.query(Album).filter(Album.id == share.resource_id).first()
+        if album:
+            project = db.query(Project).filter(Project.id == album.project_id).first()
+            if project:
+                accessible_albums.append({
+                    "id": f"key_access_{share.id}",
+                    "resource_type": "album",
+                    "resource_name": f"{project.name} - {album.name}",
+                    "project_id": project.id,
+                    "album_id": album.id,
+                    "share_id": share.id,
+                    "share_type": "key_access",
+                    "permission": share.permission,
+                })
+    
+    return {
+        "success": True,
+        "data": accessible_albums,
+        "message": "Accessible albums fetched successfully"
     }

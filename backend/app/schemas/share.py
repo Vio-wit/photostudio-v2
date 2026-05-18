@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class ShareBase(BaseModel):
     resource_type: str = Field(min_length=1, max_length=32)
     resource_id: int
-    shared_with_username: str = Field(min_length=3, max_length=64)
+    shared_with_username: str | None = Field(default=None, min_length=3, max_length=64)
     permission: str = Field(default="view", min_length=1, max_length=32)
 
 

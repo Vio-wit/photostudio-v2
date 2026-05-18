@@ -13,19 +13,79 @@
           {{ album.name }}
         </option>
       </select>
-      <select v-model="filterType">
-        <option value="">全部</option>
-        <option value="clear">清晰</option>
-        <option value="blurry">模糊</option>
-        <option value="normal">正常曝光</option>
-        <option value="dark">偏暗</option>
-        <option value="bright">偏亮</option>
-        <option value="failed">分析失败</option>
-      </select>
-      <label class="upload-label">
-        <input ref="uploadInput" type="file" multiple accept="image/*" @change="handleFileUpload" />
-        <span>上传照片</span>
+      <div class="filter-panel">
+        <div class="filter-row">
+          <span class="filter-label">人物</span>
+          <div class="filter-options">
+            <button 
+              :class="['filter-btn', { active: filterFace === '' }]" 
+              @click="filterFace = ''"
+            >全部</button>
+            <button 
+              :class="['filter-btn', { active: filterFace === 'hasFace' }]" 
+              @click="filterFace = 'hasFace'"
+            >有</button>
+            <button 
+              :class="['filter-btn', { active: filterFace === 'noFace' }]" 
+              @click="filterFace = 'noFace'"
+            >无</button>
+          </div>
+        </div>
+        <div class="filter-divider"></div>
+        <div class="filter-row">
+          <span class="filter-label">曝光</span>
+          <div class="filter-options">
+            <button 
+              :class="['filter-btn', { active: filterExposure === '' }]" 
+              @click="filterExposure = ''"
+            >全部</button>
+            <button 
+              :class="['filter-btn', { active: filterExposure === 'bright' }]" 
+              @click="filterExposure = 'bright'"
+            >亮调</button>
+            <button 
+              :class="['filter-btn', { active: filterExposure === 'normal' }]" 
+              @click="filterExposure = 'normal'"
+            >正常</button>
+            <button 
+              :class="['filter-btn', { active: filterExposure === 'dark' }]" 
+              @click="filterExposure = 'dark'"
+            >暗调</button>
+          </div>
+        </div>
+        <div class="filter-divider"></div>
+        <div class="filter-row">
+          <span class="filter-label">清晰度</span>
+          <div class="filter-options">
+            <button 
+              :class="['filter-btn', { active: filterSharpness === '' }]" 
+              @click="filterSharpness = ''"
+            >全部</button>
+            <button 
+              :class="['filter-btn', { active: filterSharpness === 'clear' }]" 
+              @click="filterSharpness = 'clear'"
+            >清晰</button>
+            <button 
+              :class="['filter-btn', { active: filterSharpness === 'blurry' }]" 
+              @click="filterSharpness = 'blurry'"
+            >模糊</button>
+          </div>
+        </div>
+      </div>
+      <label class="upload-label" :class="{ disabled: isUploading }">
+        <input ref="uploadInput" type="file" multiple accept="image/*" @change="handleFileUpload" :disabled="isUploading" />
+        <span>{{ isUploading ? "上传中..." : "上传照片" }}</span>
       </label>
+    </div>
+
+    <div v-if="isUploading" class="upload-progress">
+      <div class="progress-header">
+        <span>正在上传: {{ uploadFileName }}</span>
+        <span>{{ uploadProgress }}%</span>
+      </div>
+      <div class="progress-bar">
+        <div class="progress-fill" :style="{ width: uploadProgress + '%' }"></div>
+      </div>
     </div>
 
     <div v-if="selectedPhotos.length > 0" class="batch-actions">
@@ -50,14 +110,21 @@
         v-for="photo in filteredPhotos"
         :key="photo.id"
         class="photo-card"
-        :class="{ selected: selectedPhotos.includes(photo.id) }"
-        @click="toggleSelect(photo.id)"
+        :class="{
+          selected: selectedPhotos.includes(photo.id),
+          'feedback-photo': showFeedbackMode && getPhotoFeedback(photo.id).length > 0,
+        }"
+        @click="handlePhotoCardClick(photo)"
       >
         <div class="photo-thumbnail">
           <img :src="photo.thumbnail_url" :alt="photo.filename" />
-          <div v-if="photo.is_blurry" class="badge blur">模糊</div>
-          <div v-if="photo.brightness_level === 'dark'" class="badge dark">偏暗</div>
-          <div v-if="photo.brightness_level === 'bright'" class="badge bright">偏亮</div>
+          <div class="badges-container">
+            <div v-if="photo.has_face !== null" class="badge face">
+              {{ photo.has_face ? '有人物' : (photo.content_category ? categoryText[photo.content_category] : '无人物') }}
+            </div>
+            <div v-if="photo.brightness_level" class="badge" :class="photo.brightness_level">{{ photo.brightness_level === 'bright' ? '亮调' : photo.brightness_level === 'dark' ? '暗调' : '正常' }}</div>
+            <div v-if="photo.is_blurry !== null" class="badge" :class="photo.is_blurry ? 'blur' : 'clear'">{{ photo.is_blurry ? '模糊' : '清晰' }}</div>
+          </div>
         </div>
         <div class="photo-info">
           <div class="photo-name">{{ photo.filename }}</div>
@@ -92,6 +159,40 @@
         <button class="close-btn" @click="showPreviewModal = false">关闭</button>
       </div>
     </div>
+    <div v-if="showFeedbackModal" class="modal-overlay" @click.self="closeFeedbackModal">
+      <div class="feedback-modal">
+        <div class="feedback-modal-header">
+          <h3>{{ feedbackPhoto?.filename }} - 反馈详情</h3>
+          <button class="close-btn" @click="closeFeedbackModal">关闭</button>
+        </div>
+        <div class="feedback-modal-body">
+          <div class="feedback-preview">
+            <img :src="feedbackPhoto?.original_url || feedbackPhoto?.thumbnail_url" :alt="feedbackPhoto?.filename" />
+          </div>
+          <div class="feedback-list">
+            <div v-if="feedbackEntries.length === 0" class="feedback-empty">暂无反馈</div>
+            <div v-for="entry in feedbackEntries" :key="entry.id" class="feedback-entry">
+              <div class="feedback-entry-header">
+                <span class="feedback-visitor">{{ entry.visitor_name || "匿名访客" }}</span>
+                <span class="feedback-key">{{ entry.key }}</span>
+              </div>
+              <div class="feedback-tags">
+                <span v-if="entry.is_favorite" class="feedback-tag favorite">收藏</span>
+                <span v-if="entry.is_retouch_candidate" class="feedback-tag retouch">精修</span>
+                <span v-if="entry.is_rejected" class="feedback-tag rejected">拒绝</span>
+                <span
+                  v-if="!entry.is_favorite && !entry.is_retouch_candidate && !entry.is_rejected"
+                  class="feedback-tag neutral"
+                >
+                  已查看
+                </span>
+              </div>
+              <div v-if="entry.comment" class="feedback-comment">{{ entry.comment }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -110,13 +211,39 @@ const albums = ref([]);
 const photos = ref([]);
 const selectedProject = ref("");
 const selectedAlbum = ref("");
-const filterType = ref("");
 const selectedPhotos = ref([]);
 const showMoveModal = ref(false);
 const moveAlbumId = ref("");
 const showPreviewModal = ref(false);
 const previewPhoto = ref(null);
+const showFeedbackModal = ref(false);
+const feedbackPhoto = ref(null);
+const albumSelections = ref([]);
 const uploadInput = ref(null);
+const uploadProgress = ref(0);
+const isUploading = ref(false);
+const uploadFileName = ref("");
+
+const filterFace = ref("");
+const filterExposure = ref("");
+const filterSharpness = ref("");
+const showFeedbackMode = computed(() => route.query.showFeedback === "true");
+const feedbackEntries = computed(() => {
+  if (!feedbackPhoto.value) return [];
+  return albumSelections.value.filter((entry) => entry.photo_id === feedbackPhoto.value.id);
+});
+
+const categoryText = {
+  flower: "🌸 花朵",
+  bird: "🐦 鸟类",
+  rabbit: "🐰 兔子",
+  dog: "🐕 狗狗",
+  cat: "🐱 猫咪",
+  animal: "🐾 动物",
+  plant: "🌿 植物",
+  tree: "🌳 树木",
+  sky: "☁️ 天空",
+};
 
 const filteredPhotos = computed(() => {
   let result = photos.value;
@@ -125,22 +252,23 @@ const filteredPhotos = computed(() => {
     result = result.filter((photo) => photo.album_id === Number(selectedAlbum.value));
   }
 
-  switch (filterType.value) {
-    case "clear":
-      return result.filter((photo) => !photo.is_blurry);
-    case "blurry":
-      return result.filter((photo) => photo.is_blurry);
-    case "normal":
-      return result.filter((photo) => photo.brightness_level === "normal");
-    case "dark":
-      return result.filter((photo) => photo.brightness_level === "dark");
-    case "bright":
-      return result.filter((photo) => photo.brightness_level === "bright");
-    case "failed":
-      return result.filter((photo) => photo.analysis_status === "failed");
-    default:
-      return result;
+  if (filterFace.value === "hasFace") {
+    result = result.filter((photo) => photo.has_face);
+  } else if (filterFace.value === "noFace") {
+    result = result.filter((photo) => !photo.has_face);
   }
+
+  if (filterExposure.value) {
+    result = result.filter((photo) => photo.brightness_level === filterExposure.value);
+  }
+
+  if (filterSharpness.value === "clear") {
+    result = result.filter((photo) => !photo.is_blurry);
+  } else if (filterSharpness.value === "blurry") {
+    result = result.filter((photo) => photo.is_blurry);
+  }
+
+  return result;
 });
 
 const formatSize = (bytes = 0) => {
@@ -232,8 +360,32 @@ const loadPhotos = async () => {
     if (response.success) {
       photos.value = response.data;
     }
+    if (showFeedbackMode.value && selectedAlbum.value) {
+      await loadAlbumSelections();
+    } else {
+      albumSelections.value = [];
+    }
   } catch (error) {
     console.error("Failed to load photos:", error);
+  }
+};
+
+const loadAlbumSelections = async () => {
+  if (!selectedAlbum.value) {
+    albumSelections.value = [];
+    return;
+  }
+
+  try {
+    const response = await albumsApi.getSelections(selectedAlbum.value);
+    if (response.success) {
+      albumSelections.value = response.data;
+    } else {
+      albumSelections.value = [];
+    }
+  } catch (error) {
+    console.error("Failed to load album selections:", error);
+    albumSelections.value = [];
   }
 };
 
@@ -248,6 +400,9 @@ const onProjectChange = async () => {
 const onAlbumChange = () => {
   selectedPhotos.value = [];
   syncRouteQuery(selectedProject.value, selectedAlbum.value);
+  if (!showFeedbackMode.value) {
+    albumSelections.value = [];
+  }
 };
 
 const toggleSelect = (photoId) => {
@@ -259,6 +414,28 @@ const toggleSelect = (photoId) => {
   }
 };
 
+const getPhotoFeedback = (photoId) => {
+  return albumSelections.value.filter((entry) => entry.photo_id === photoId);
+};
+
+const openFeedbackModal = (photo) => {
+  feedbackPhoto.value = photo;
+  showFeedbackModal.value = true;
+};
+
+const closeFeedbackModal = () => {
+  showFeedbackModal.value = false;
+  feedbackPhoto.value = null;
+};
+
+const handlePhotoCardClick = (photo) => {
+  if (showFeedbackMode.value) {
+    openFeedbackModal(photo);
+    return;
+  }
+  toggleSelect(photo.id);
+};
+
 const handleFileUpload = async (event) => {
   const files = Array.from(event.target.files || []);
   if (!files.length) return;
@@ -267,18 +444,30 @@ const handleFileUpload = async (event) => {
     return;
   }
 
+  isUploading.value = true;
+
   try {
     for (const file of files) {
+      uploadFileName.value = file.name;
+      uploadProgress.value = 0;
+
       const formData = new FormData();
       formData.append("file", file);
       formData.append("album_id", selectedAlbum.value);
-      await photosApi.upload(selectedProject.value, formData);
+      
+      await photosApi.upload(selectedProject.value, formData, (percent) => {
+        uploadProgress.value = percent;
+      });
     }
 
     await loadPhotos();
+    alert(`成功上传 ${files.length} 张照片`);
   } catch (error) {
     alert(error.userMessage || error.response?.data?.detail || "上传失败");
   } finally {
+    isUploading.value = false;
+    uploadProgress.value = 0;
+    uploadFileName.value = "";
     event.target.value = "";
   }
 };
@@ -289,6 +478,10 @@ const triggerUpload = () => {
 };
 
 const viewOriginal = (photo) => {
+  if (showFeedbackMode.value) {
+    openFeedbackModal(photo);
+    return;
+  }
   previewPhoto.value = photo;
   showPreviewModal.value = true;
 };
@@ -373,13 +566,110 @@ onMounted(() => {
   font-size: 14px;
 }
 
+.filter-panel {
+  background: #ffffff;
+  border: 1px solid #d7e0e8;
+  border-radius: 8px;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 200px;
+}
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.filter-label {
+  font-size: 12px;
+  color: #6b7280;
+  width: 36px;
+  flex-shrink: 0;
+}
+
+.filter-options {
+  display: flex;
+  gap: 4px;
+}
+
+.filter-btn {
+  padding: 4px 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  background: #ffffff;
+  font-size: 12px;
+  color: #4b5563;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.filter-btn:hover {
+  border-color: #1f5f8b;
+  color: #1f5f8b;
+}
+
+.filter-btn.active {
+  background: #1f5f8b;
+  border-color: #1f5f8b;
+  color: #ffffff;
+}
+
+.filter-divider {
+  height: 1px;
+  background: repeating-linear-gradient(
+    to right,
+    #d1d5db,
+    #d1d5db 2px,
+    transparent 2px,
+    transparent 4px
+  );
+  margin: 4px 0;
+}
+
 .upload-label {
   background: #1f5f8b;
   color: #fff;
   padding: 10px 16px;
   border-radius: 8px;
-  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.upload-label.disabled {
+  background: #94a3b8;
+  cursor: not-allowed;
+}
+
+.upload-progress {
+  background: #fff;
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+}
+
+.progress-header {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
   font-size: 14px;
+  color: #1f2a37;
+}
+
+.progress-bar {
+  height: 8px;
+  background: #e2e8f0;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: #1f5f8b;
+  border-radius: 4px;
+  transition: width 0.3s ease;
 }
 
 .upload-label input {
@@ -413,6 +703,9 @@ onMounted(() => {
 .photo-card.selected {
   box-shadow: 0 0 0 3px #1f5f8b;
 }
+.photo-card.feedback-photo {
+  box-shadow: 0 0 0 3px #f59e0b;
+}
 
 .photo-thumbnail {
   position: relative;
@@ -426,26 +719,70 @@ onMounted(() => {
   object-fit: cover;
 }
 
-.badge {
+.badges-container {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.feedback-chip {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #fff;
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: 999px;
+}
+
+.badge {
   font-size: 11px;
   padding: 2px 8px;
   border-radius: 12px;
   color: #fff;
 }
 
+.badge.face {
+  background: #1f5f8b;
+}
+
+.badge.clear {
+  background: #16a34a;
+}
+
 .badge.blur {
-  background: #b42318;
+  background: #dc2626;
+}
+
+.badge.normal {
+  background: #16a34a;
 }
 
 .badge.dark {
-  background: #1e3a5f;
+  background: #4b5563;
 }
 
 .badge.bright {
-  background: #b07a00;
+  background: #ea580c;
+}
+
+.badge.flower {
+  background: #ec4899;
+}
+
+.badge.bird {
+  background: #8b5cf6;
+}
+
+.badge.rabbit {
+  background: #f472b6;
+}
+
+.badge.animal {
+  background: #06b6d4;
 }
 
 .photo-info {
@@ -563,6 +900,108 @@ onMounted(() => {
   max-width: 100%;
   max-height: 90vh;
 }
+.feedback-modal {
+  width: min(920px, 92vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  background: #fff;
+  border-radius: 16px;
+  padding: 20px;
+}
+.feedback-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.feedback-modal-header h3 {
+  margin: 0;
+  color: #111827;
+}
+.feedback-modal-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(280px, 0.9fr);
+  gap: 20px;
+}
+.feedback-preview {
+  background: #f8fafc;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.feedback-preview img {
+  width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
+  display: block;
+}
+.feedback-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.feedback-empty {
+  padding: 24px;
+  background: #f8fafc;
+  border-radius: 12px;
+  color: #64748b;
+  text-align: center;
+}
+.feedback-entry {
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 14px;
+  background: #fff;
+}
+.feedback-entry-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.feedback-visitor {
+  font-weight: 600;
+  color: #111827;
+}
+.feedback-key {
+  font-family: monospace;
+  font-size: 12px;
+  color: #64748b;
+}
+.feedback-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.feedback-tag {
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+.feedback-tag.favorite {
+  background: #fee2e2;
+  color: #b42318;
+}
+.feedback-tag.retouch {
+  background: #fef3c7;
+  color: #b45309;
+}
+.feedback-tag.rejected {
+  background: #e5e7eb;
+  color: #475467;
+}
+.feedback-tag.neutral {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+.feedback-comment {
+  margin-top: 10px;
+  color: #475467;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 
 .close-btn {
   position: absolute;
@@ -574,5 +1013,10 @@ onMounted(() => {
   padding: 8px 12px;
   border-radius: 8px;
   cursor: pointer;
+}
+@media (max-width: 900px) {
+  .feedback-modal-body {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

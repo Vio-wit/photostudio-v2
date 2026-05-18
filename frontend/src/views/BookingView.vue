@@ -70,17 +70,33 @@
             </select>
           </div>
           <div class="form-group">
+            <label>客户名称</label>
+            <input 
+              v-model="form.customer_name" 
+              type="text" 
+              placeholder="输入客户名称（未注册用户可直接输入）" 
+            />
+            <small class="form-hint">如果不填写，将使用当前登录用户作为客户</small>
+          </div>
+          <div class="form-group">
             <label>预约时间</label>
             <input v-model="form.booking_time" type="datetime-local" required />
           </div>
           <div class="form-group">
             <label>摄影师</label>
-            <select v-model="form.photographer_id">
+            <select v-model="form.photographer_id" @change="handlePhotographerSelect">
               <option value="">请选择摄影师（可选）</option>
+              <option value="custom">自定义摄影师名称</option>
               <option v-for="user in photographers" :key="user.id" :value="user.id">
                 {{ user.username }}
               </option>
             </select>
+            <input 
+              v-if="form.photographer_id === 'custom'" 
+              v-model="form.photographer_name" 
+              type="text" 
+              placeholder="输入摄影师名称" 
+            />
           </div>
           <div class="form-group">
             <label>拍摄类型</label>
@@ -115,8 +131,10 @@ const photographers = ref([]);
 
 const form = ref({
   package_id: "",
+  customer_name: "",
   booking_time: "",
   photographer_id: "",
+  photographer_name: "",
   shoot_type: "",
   notes: "",
 });
@@ -201,12 +219,20 @@ const createBooking = async () => {
   }
 };
 
+const handlePhotographerSelect = () => {
+  if (form.value.photographer_id !== 'custom') {
+    form.value.photographer_name = '';
+  }
+};
+
 const closeModal = () => {
   showCreateModal.value = false;
   form.value = {
     package_id: "",
+    customer_name: "",
     booking_time: "",
     photographer_id: "",
+    photographer_name: "",
     shoot_type: "",
     notes: "",
   };
@@ -478,6 +504,13 @@ td {
 
 .form-group textarea {
   min-height: 80px;
+}
+
+.form-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #64748b;
 }
 
 .form-actions {

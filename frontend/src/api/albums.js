@@ -45,4 +45,31 @@ export const albumsApi = {
     const response = await axios.post(`/api/album-keys/${keyId}/reset`);
     return response.data;
   },
+
+  async enableKey(keyId) {
+    const response = await axios.post(`/api/album-keys/${keyId}/enable`);
+    return response.data;
+  },
+
+  async getSelectionsSummary(albumId) {
+    const response = await axios.get(`/api/albums/${albumId}/selections/summary`);
+    return response.data;
+  },
+
+  async getSelections(albumId) {
+    const response = await axios.get(`/api/albums/${albumId}/selections`);
+    return response.data;
+  },
+
+  async validateKey(key) {
+    const response = await axios.post('/api/album-keys/validate', null, {
+      params: { key }
+    });
+    return response.data;
+  },
+
+  async getAccessibleAlbums() {
+    const response = await axios.get('/api/album-keys/accessible-albums');
+    return response.data;
+  },
 };

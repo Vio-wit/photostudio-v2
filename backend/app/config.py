@@ -4,7 +4,11 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parents[2]
 DATA_DIR = BASE_DIR / "backend" / "data"
 UPLOAD_DIR = BASE_DIR / "backend" / "uploads"
-DB_PATH = DATA_DIR / "photostudio.db"
+
+DB_SERVER = os.getenv("PHOTOSTUDIO_DB_SERVER", "localhost")
+DB_NAME = os.getenv("PHOTOSTUDIO_DB_NAME", "YGGL")
+DB_USER = os.getenv("PHOTOSTUDIO_DB_USER", "root")
+DB_PASSWORD = os.getenv("PHOTOSTUDIO_DB_PASSWORD", "122616")
 
 SECRET_KEY = os.getenv("PHOTOSTUDIO_SECRET_KEY", "change-this-in-production")
 ALGORITHM = "HS256"

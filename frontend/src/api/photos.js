@@ -15,9 +15,15 @@ export const photosApi = {
     return response.data;
   },
 
-  async upload(projectId, formData) {
+  async upload(projectId, formData, onProgress) {
     const response = await axios.post(`/api/projects/${projectId}/photos/upload`, formData, {
       headers: { "Content-Type": "multipart/form-data" },
+      onUploadProgress: (progressEvent) => {
+        if (onProgress && progressEvent.total) {
+          const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+          onProgress(percent);
+        }
+      },
     });
     return response.data;
   },

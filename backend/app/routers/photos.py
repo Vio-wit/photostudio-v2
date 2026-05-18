@@ -144,6 +144,10 @@ async def upload_photo(
         is_blurry=analysis_result["is_blurry"],
         brightness_score=analysis_result["brightness_score"],
         brightness_level=analysis_result["brightness_level"],
+        has_face=analysis_result["has_face"],
+        face_count=analysis_result["face_count"],
+        content_category=analysis_result["content_category"],
+        content_confidence=analysis_result["content_confidence"],
         analysis_status=analysis_result["analysis_status"],
     )
     

@@ -45,6 +45,10 @@ class PhotoRead(PhotoBase):
     is_blurry: bool | None = None
     brightness_score: float | None = None
     brightness_level: str | None = None
+    has_face: bool | None = None
+    face_count: int | None = None
+    content_category: str | None = None
+    content_confidence: float | None = None
     analysis_status: str
     original_url: str | None = None
     thumbnail_url: str | None = None

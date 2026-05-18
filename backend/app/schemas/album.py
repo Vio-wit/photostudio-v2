@@ -9,7 +9,7 @@ class AlbumBase(BaseModel):
 
 
 class AlbumCreate(AlbumBase):
-    project_id: int
+    project_id: int | None = None
 
 
 class AlbumUpdate(BaseModel):
